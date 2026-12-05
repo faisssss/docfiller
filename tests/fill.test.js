@@ -217,8 +217,8 @@ test("pdf forms report what is missing", () => {
   const forms = require("../forms.js");
   const visa = { file: "T02_Visa_Application_Form", pages: [] };
   const v = F.computePhValues(PH);
-  assert.strictEqual(v.dob, "09/03/05");
+  assert.strictEqual(v.dob, "09/03/2005");
   assert.strictEqual(v.age, "21");
-  assert.deepStrictEqual(forms.missing(visa, v).sort(), ["Length of stay (days)", "Port of entry"]);
+  assert.deepStrictEqual(forms.missing(visa, v).sort(), ["Length of stay", "National ID no.", "Port of entry"]);
   assert.deepStrictEqual(forms.missing({ file: "T07_Registration_Form" }, v), ["Stay in ROYHLE accommodation"]);
 });

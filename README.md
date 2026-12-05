@@ -43,8 +43,10 @@ letter, Joining letter email. The two emails come out as documents to copy from.
 
 - The visa and registration forms are PDFs without fillable boxes. The page shows each page as a
   picture and types the answers on top, in CAPITALS (emails stay as typed). They can't be saved as Word.
-- Fixed answers on the forms: single entry; purpose "Others: Pilot training"; all Yes/No questions
-  "No" except "sponsor in the Philippines" (Yes when a name is given); CPL, self-sponsored,
+- The visa form follows the reference sample (T03): single entry; occupation N/A; purpose "Others",
+  "Pilot training student"; contact no. with +91-; dates as dd/mm/yyyy; National ID, Others and the
+  fixed list of extra documents ticked; all Yes/No questions "No" except "sponsor in the Philippines"
+  (Yes, name "Self" by default); date and signature on page 2 left for the student. Registration: CPL, self-sponsored,
   introduced by a consultancy ("Aerowis Aviation").
 - The Aerowis staff details (admin and coordinator names and phones) are remembered in that
   browser and stay after **Clear**.
