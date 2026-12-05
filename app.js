@@ -8,6 +8,7 @@
   const status = document.getElementById("status");
   const resetBtn = document.getElementById("resetLetter");
   const wordOne = document.getElementById("wordOne");
+  const downloadOne = document.getElementById("downloadOne");
   // Private-use characters mark filled / missing values inside the preview text.
   const OPEN = "", CLOSE = "", MISS_OPEN = "", MISS_CLOSE = "";
 
@@ -16,8 +17,14 @@
     za: { form: document.getElementById("form"), compute: F.computeValues, current: 0, edited: {},
       bundle: "Visa Letters" },
     ph: { form: document.getElementById("formPh"), compute: F.computePhValues, current: 0, edited: {},
-      bundle: "Philippines Visa Documents", script: "templates-ph.js" },
+      bundle: "Philippines Visa Documents", script: "templates-ph.js",
+      // The boss's format: these come out as Word only, the other 5 as PDF only.
+      word: new Set(["T01_Appointment_Email", "T05_Financial_Support", "T12_Joining_Letter_Email"]) },
   };
+  // South Africa letters can be saved either way; a country with a word list splits them.
+  const wordOnly = (t) => !!(COUNTRIES[t.country].word && COUNTRIES[t.country].word.has(t.file));
+  const pdfOk = (t) => !wordOnly(t);
+  const wordOk = (t) => !t.pages && (!COUNTRIES[t.country].word || wordOnly(t));
   const COUNTRY_KEY = "docfiller.country";
   let country = "za";
   let C = COUNTRIES.za;
@@ -196,13 +203,16 @@
     if (!t) return;
     const scroll = page.scrollTop;
     page.innerHTML = '<div class="pages">' + sheets(t, true) + "</div>";
-    page.querySelectorAll(".flow").forEach((f) => {
+    // Hand edits only reach the PDF, so Word-only documents are edited in Word after download.
+    if (pdfOk(t)) page.querySelectorAll(".flow").forEach((f) => {
       try { f.contentEditable = "plaintext-only"; } catch (e) { f.contentEditable = "true"; }  // older Firefox
     });
     page.scrollTop = scroll;
     resetBtn.disabled = !C.edited[t.file];
-    wordOne.disabled = !!t.pages;
-    wordOne.title = t.pages ? "This one is a PDF form: use Save just this letter as PDF" : "";
+    wordOne.disabled = !wordOk(t);
+    wordOne.title = wordOne.disabled ? "This one is saved as PDF" : "";
+    downloadOne.disabled = !pdfOk(t);
+    downloadOne.title = downloadOne.disabled ? "This one is saved as Word: use …as Word" : "";
     fitPreview();
 
     const missing = new Set();
@@ -218,7 +228,7 @@
       const b = document.createElement("button");
       b.type = "button";
       b.setAttribute("role", "tab");
-      b.textContent = `${i + 1}. ${t.title}` + (C.edited[t.file] ? " ✎" : "");
+      b.textContent = `${i + 1}. ${t.title}` + (C.word ? (wordOnly(t) ? " · Word" : " · PDF") : "") + (C.edited[t.file] ? " ✎" : "");
       b.setAttribute("aria-selected", String(i === C.current));
       b.onclick = () => { C.current = i; renderTabs(); renderPreview(); };
       tabs.appendChild(b);
@@ -274,8 +284,8 @@
 
   // Word files: one letter as .docx, several as a .zip of .docx. PDF forms have no Word version.
   async function downloadWord(items) {
-    const word = items.filter((t) => !t.pages);
-    if (!word.length) return alert("This one is a PDF form. Use “Save just this letter as PDF”.");
+    const word = items.filter(wordOk);
+    if (!word.length) return alert("This one is saved as PDF. Use “Save just this letter as PDF”.");
     if (!confirmMissing(word)) return;
     const student = studentName();
     const docs = [];
@@ -337,7 +347,7 @@
     form.addEventListener("change", () => { if (code === country) update(); });
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      printLetters(list(), `${studentName()} - ${C.bundle}`);
+      printLetters(list().filter(pdfOk), `${studentName()} - ${C.bundle}`);
     });
     form.querySelector("[data-act=word]").addEventListener("click", () => downloadWord(list()).catch(fail));
     form.querySelector("[data-act=clear]").addEventListener("click", () => {
@@ -353,9 +363,9 @@
   }
   document.querySelectorAll('input[name="country"]').forEach((r) => r.addEventListener("change", () => setCountry(r.value)));
 
-  document.getElementById("downloadOne").addEventListener("click", () => {
+  downloadOne.addEventListener("click", () => {
     const t = list()[C.current];
-    if (t) printLetters([t], `${studentName()} - ${t.title}`);
+    if (t && pdfOk(t)) printLetters([t], `${studentName()} - ${t.title}`);
   });
   wordOne.addEventListener("click", () => { const t = list()[C.current]; if (t) downloadWord([t]).catch(fail); });
   window.addEventListener("resize", fitPreview);

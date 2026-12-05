@@ -39,10 +39,18 @@ the PDF (not the Word files), and that letter stops following the form until you
 
 Fills 8 documents from one form: Consulate appointment email, Visa application form, Covering
 letter, Affidavit of financial support, ROYHLE registration form, Appointment checklist, Joining
-letter, Joining letter email. The two emails come out as documents to copy from.
+letter, Joining letter email.
+
+Each document comes out in one format only:
+- **Save the 5 PDF documents** (one PDF): Visa application form, Covering letter, Registration form,
+  Appointment checklist, Joining letter.
+- **The 3 Word documents (.zip)**: Consulate appointment email, Financial support, Joining letter email.
+
+The tabs show which is which. You can type over the PDF letters in the preview (like South Africa);
+the Word ones are edited in Word after download.
 
 - The visa and registration forms are PDFs without fillable boxes. The page shows each page as a
-  picture and types the answers on top, in CAPITALS (emails stay as typed). They can't be saved as Word.
+  picture and types the answers on top, in CAPITALS (emails stay as typed). Their answers come from the form only.
 - The visa form follows the reference sample (T03): single entry; occupation N/A; purpose "Others",
   "Pilot training student"; contact no. with +91-; dates as dd/mm/yyyy; National ID, Others and the
   fixed list of extra documents ticked; all Yes/No questions "No" except "sponsor in the Philippines"

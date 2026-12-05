@@ -467,12 +467,10 @@
         () => decorate(body(files[target], styles, label).join("")));
       return r.anchors.length || /<img/.test(r.html) || r.html.replace(/<[^>]+>|\s/g, "") ? r : null;
     };
-    let bodyAnchors = [];
-    if (!paras) {
-      const r = withRels("word/document.xml", m.top, () => body(files["word/document.xml"], styles, label, "body").map(decorate));
-      paras = r.html;
-      bodyAnchors = r.anchors;
-    }
+    // Pictures pinned to the page come from the template even when the text was typed over.
+    const r = withRels("word/document.xml", m.top, () => body(files["word/document.xml"], styles, label, "body").map(decorate));
+    paras = paras || r.html;
+    const bodyAnchors = r.anchors;
     const width = A4.w - m.left - m.right, limit = A4.h - m.top - m.bottom;
 
     const probe = document.createElement("div");
