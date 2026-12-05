@@ -23,6 +23,9 @@
     const sz = kid(rPr, "sz"); if (sz) o.size = Number(val(sz)) / 2;
     for (const t of ["b", "i", "u"]) { const n = kid(rPr, t); if (n) o[t] = on(n); }
     const va = kid(rPr, "vertAlign"); if (va) o.vert = val(va);
+    const c = kid(rPr, "color"); if (c && /^[0-9a-f]{6}$/i.test(val(c))) o.color = "#" + val(c);
+    for (const t of ["caps", "smallCaps"]) { const n = kid(rPr, t); if (n) o[t] = on(n); }
+    const sh = kid(rPr, "shd"); if (sh) o.shd = fill(sh);
     return o;
   }
 
@@ -41,6 +44,9 @@
       for (const k of ["before", "after", "line"]) if (num(sp, k) != null) o[k] = num(sp, k);
       if (val(sp, "lineRule")) o.lineRule = val(sp, "lineRule");
     }
+    const sh = kid(pPr, "shd"); if (sh) o.shd = fill(sh);
+    const bd = kid(pPr, "pBdr");
+    if (bd) { o.bdr = Object.assign({}, o.bdr); for (const side of ["top", "left", "bottom", "right"]) if (kid(bd, side)) o.bdr[side] = kid(bd, side); }
     const np = kid(pPr, "numPr");
     if (np) { o.numId = val(kid(np, "numId")); o.ilvl = Number(val(kid(np, "ilvl")) || 0); }
     return o;
@@ -69,6 +75,16 @@
       return out;
     }
     return (id) => resolve(id || defaultPara);
+  }
+
+  // Shading colour ("auto" / none = no background).
+  const fill = (shd) => /^[0-9a-f]{6}$/i.test(val(shd, "fill")) ? "#" + val(shd, "fill") : null;
+  // A Word border (pBdr / tblBorders / tcBorders side) as CSS, or "none".
+  function border(b) {
+    if (!b || ["nil", "none"].includes(val(b))) return "none";
+    const color = /^[0-9a-f]{6}$/i.test(val(b, "color")) ? "#" + val(b, "color") : "#000";
+    const style = { double: "double", dotted: "dotted", dashed: "dashed" }[val(b)] || "solid";
+    return `${Math.max((num(b, "sz") || 4) / 8, 0.5)}pt ${style} ${color}`;
   }
 
   // ---- Lists -------------------------------------------------------------------
@@ -117,15 +133,25 @@
     if (r.u) css.push("text-decoration:underline");
     if (r.vert === "superscript") css.push("vertical-align:super");
     if (r.vert === "subscript") css.push("vertical-align:sub");
+    if (r.color) css.push("color:" + r.color);
+    if (r.caps) css.push("text-transform:uppercase");
+    if (r.smallCaps) css.push("font-variant:small-caps");
+    if (r.shd) css.push("background:" + r.shd);
     return css.join(";");
   }
 
   function runText(r) {
     let s = "";
-    for (const c of kids(r)) {
-      if (c.localName === "t") s += esc(c.textContent);
+    for (const c of r.children) {   // all namespaces: pictures may sit in an mc:AlternateContent
+      if (c.namespaceURI === W && c.localName === "t") s += esc(c.textContent);
       else if (c.localName === "br") s += "<br>";
       else if (c.localName === "tab") s += '<span style="display:inline-block;width:36pt"></span>';
+      else if (c.localName === "drawing") s += drawing(c);
+      else if (c.localName === "AlternateContent") {
+        const pick = child(c, "Choice") || child(c, "Fallback");
+        const d = pick && (child(pick, "drawing") || child(pick, "pict"));
+        if (d) s += d.localName === "drawing" ? drawing(d) : vml(d);
+      } else if (c.localName === "pict") s += vml(c);
     }
     return s;
   }
@@ -144,7 +170,7 @@
       }
     }
     let inner = "";
-    for (const r of p.getElementsByTagNameNS(W, "r")) {
+    for (const r of runsOf(p)) {
       const html = runText(r);
       if (html) inner += `<span style="${fontCss(readRPr(kid(r, "rPr"), Object.assign({}, st.r)))}">${html}</span>`;
     }
@@ -153,14 +179,220 @@
     const indent = pp.hanging ? -pp.hanging : (pp.firstLine || 0);
     const css = [`${fontCss(Object.assign({}, mark, { b: false, i: false, u: false, vert: null }))}`, `line-height:${lh}`,
       `text-align:${align}`, `padding:${pt(pp.before)} ${pt(pp.right)} ${pt(pp.after)} ${pt(pp.left)}`, `text-indent:${pt(indent)}`];
+    if (pp.shd) css.push("background:" + pp.shd);
+    if (pp.bdr) for (const [side, b] of Object.entries(pp.bdr)) {
+      css.push(`border-${side}:${border(b)}`);
+      if (border(b) !== "none" && num(b, "space")) css.push(`padding-${side}:${num(b, "space")}pt`);
+    }
     const brk = kid(pPr, "pageBreakBefore") && val(kid(pPr, "pageBreakBefore")) !== "0" ? " data-break" : "";
     return `<div class="p"${brk} style="${css.join(";")}">${lbl}${inner || "<br>"}</div>`;
+  }
+
+  // Runs of a paragraph, leaving out those inside drawings and text boxes (drawn by drawing()).
+  function runsOf(node, out = []) {
+    for (const c of node.children) {
+      if (c.namespaceURI === W && c.localName === "r") out.push(c);
+      else if (!["drawing", "pict", "AlternateContent", "txbxContent", "pPr"].includes(c.localName)) runsOf(c, out);
+    }
+    return out;
+  }
+
+  // Paragraphs and table rows in order, each one HTML block (pages break between blocks).
+  function blocks(container, styles, label) {
+    const out = [];
+    for (const c of kids(container)) {
+      if (c.localName === "p") out.push(paragraph(c, styles, label));
+      else if (c.localName === "tbl") out.push(...table(c, styles, label));
+      else if (c.localName === "sdt") out.push(...blocks(kid(c, "sdtContent"), styles, label));
+    }
+    return out;
+  }
+
+  // Each row is its own <table> with the same column widths, so a page can break between rows.
+  function table(tbl, styles, label) {
+    const tblPr = kid(tbl, "tblPr");
+    const grid = kids(kid(tbl, "tblGrid"), "gridCol").map((g) => num(g, "w") || 0);
+    const tb = kid(tblPr, "tblBorders");
+    const side = (node, name) => node && kid(node, name);
+    const mar = kid(tblPr, "tblCellMar");
+    const pad = (tcPr, s, d) => num(side(kid(tcPr, "tcMar"), s), "w") ?? num(side(mar, s), "w") ?? d;
+    const rows = kids(tbl, "tr");
+    const cols = "<colgroup>" + grid.map((w) => `<col style="width:${pt(w)}">`).join("") + "</colgroup>";
+    return rows.map((tr, ri) => {
+      let col = 0;
+      const cells = kids(tr, "tc").map((tc) => {
+        const tcPr = kid(tc, "tcPr");
+        const span = num(kid(tcPr, "gridSpan"), "val") || 1;
+        const first = col === 0;
+        col += span;
+        const last = col >= grid.length;
+        const own = kid(tcPr, "tcBorders");
+        const b = (s, outer, inner) => border(side(own, s) || side(tb, outer ? s : inner));
+        const sh = kid(tcPr, "shd");
+        const va = val(kid(tcPr, "vAlign"));
+        const css = [ri === 0 ? `border-top:${b("top", true)}` : "border-top:none",
+          `border-bottom:${b("bottom", ri === rows.length - 1, "insideH")}`,
+          `border-left:${b("left", first, "insideV")}`, `border-right:${b("right", last, "insideV")}`,
+          `padding:${pt(pad(tcPr, "top", 0))} ${pt(pad(tcPr, "right", 108))} ${pt(pad(tcPr, "bottom", 0))} ${pt(pad(tcPr, "left", 108))}`,
+          `vertical-align:${va === "center" ? "middle" : va === "bottom" ? "bottom" : "top"}`];
+        if (sh && fill(sh)) css.push("background:" + fill(sh));
+        return `<td${span > 1 ? ` colspan="${span}"` : ""} style="${css.join(";")}">${blocks(tc, styles, label).join("")}</td>`;
+      });
+      return `<div class="p tr"><table style="border-collapse:collapse;table-layout:fixed;width:${pt(grid.reduce((a, b) => a + b, 0))}">${cols}<tr>${cells.join("")}</tr></table></div>`;
+    });
+  }
+
+  // ---- Pictures and shapes -----------------------------------------------------------
+  // Pictures, shape groups and text boxes as used in the letterheads. Floating ones
+  // ("anchors") are collected in ctx.anchors and placed on the page by renderPages.
+  // shortcut: rotation, flips, gradients and theme colours are ignored; add them if a letterhead needs them.
+
+  let ctx = { m: { top: 96, bottom: 96, left: 96, right: 96, header: 48 }, rels: {}, files: {}, anchors: [], paraTop: 0 };
+  const EMU = 9525;  // per CSS px
+  const child = (n, name) => n && [...n.children].find((c) => c.localName === name);
+  const deep = (n, name) => n && n.getElementsByTagNameNS("*", name)[0];
+  const color = (n) => { const c = child(n, "srgbClr"); return c ? "#" + c.getAttribute("val") : null; };
+
+  function xfrm(spPr) {
+    const x = child(spPr, "xfrm");
+    const g = (n, a) => { const e = child(x, n); return e ? Number(e.getAttribute(a)) : 0; };
+    return x && { x: g("off", "x"), y: g("off", "y"), w: g("ext", "cx"), h: g("ext", "cy"),
+      cx: g("chOff", "x"), cy: g("chOff", "y"), cw: g("chExt", "cx"), ch: g("chExt", "cy") };
+  }
+
+  function image(id, css) {
+    const src = ctx.files[ctx.rels[id]];
+    return src ? `<img src="${src}" alt="" style="display:block;width:100%;height:100%;${css || ""}">` : "";
+  }
+
+  // node: pic:pic, wps:wsp or a group, drawn into a w x h px box.
+  function graphic(node, w, h) {
+    const name = node.localName;
+    if (name === "pic") { const blip = deep(node, "blip"); return blip ? image(blip.getAttributeNS(R, "embed")) : ""; }
+    if (name === "wgp" || name === "grpSp") {
+      const t = xfrm(child(node, "grpSpPr")) || { cx: 0, cy: 0, cw: w * EMU, ch: h * EMU };
+      const sx = w / (t.cw || t.w || 1), sy = h / (t.ch || t.h || 1);
+      let html = "";
+      for (const c of node.children) {
+        if (!["pic", "wsp", "grpSp"].includes(c.localName)) continue;
+        const r = xfrm(child(c, "spPr") || child(c, "grpSpPr"));
+        if (!r) continue;
+        const cw = r.w * sx, ch = r.h * sy;
+        html += `<div style="position:absolute;left:${(r.x - t.cx) * sx}px;top:${(r.y - t.cy) * sy}px;width:${cw}px;height:${ch}px">${graphic(c, cw, ch)}</div>`;
+      }
+      return `<div style="position:relative;width:${w}px;height:${h}px">${html}</div>`;
+    }
+    if (name === "wsp") {
+      const spPr = child(node, "spPr");
+      const g = deep(spPr, "prstGeom");
+      const geom = g ? g.getAttribute("prst") : "rect";
+      const bg = child(spPr, "solidFill") ? color(child(spPr, "solidFill")) : null;
+      const ln = child(spPr, "ln");
+      const lnColor = ln && !child(ln, "noFill") && child(ln, "solidFill") ? color(child(ln, "solidFill")) : null;
+      const lw = ln ? Math.max(Number(ln.getAttribute("w") || 9525) / EMU, 0.5) : 0;
+      const cust = child(spPr, "custGeom");
+      if (cust) return pathSvg(cust, bg, lnColor, lw);
+      if (geom === "line" || geom.startsWith("straightConnector")) {
+        return lnColor ? `<div style="position:absolute;left:0;top:0;width:${Math.max(w, lw)}px;height:${Math.max(h, lw)}px;${h < w ? "border-top" : "border-left"}:${lw}px solid ${lnColor}"></div>` : "";
+      }
+      const css = ["position:absolute;inset:0;box-sizing:border-box;overflow:hidden"];
+      if (bg) css.push("background:" + bg);
+      if (lnColor) css.push(`border:${lw}px solid ${lnColor}`);
+      if (geom === "ellipse") css.push("border-radius:50%");
+      if (geom === "roundRect") css.push("border-radius:12%");
+      const tb = deep(node, "txbxContent");
+      let text = "";
+      if (tb) {
+        const bp = child(node, "bodyPr");
+        const ins = (a, d) => (bp && bp.getAttribute(a) != null ? Number(bp.getAttribute(a)) : d) / EMU;
+        css.push(`padding:${ins("tIns", 45720)}px ${ins("rIns", 91440)}px ${ins("bIns", 45720)}px ${ins("lIns", 91440)}px`);
+        text = blocks(tb, ctx.styles, ctx.label).join("");
+      }
+      return `<div style="${css.join(";")}">${text}</div>`;
+    }
+    return "";
+  }
+
+  // A free-form shape (a:custGeom) as SVG, stretched over its box.
+  // shortcut: arcTo segments are drawn as straight lines; none of the letterheads needs more.
+  function pathSvg(cust, fillColor, lineColor, lineWidth) {
+    let out = "";
+    for (const p of child(cust, "pathLst") ? child(cust, "pathLst").children : []) {
+      const pts = (n) => [...n.children].filter((c) => c.localName === "pt").map((c) => `${c.getAttribute("x")} ${c.getAttribute("y")}`).join(" ");
+      let d = "";
+      for (const c of p.children) {
+        d += { moveTo: "M", lnTo: "L", cubicBezTo: "C", quadBezTo: "Q", arcTo: "", close: "Z" }[c.localName] || "";
+        if (c.localName !== "close" && c.localName !== "arcTo") d += pts(c) + " ";
+      }
+      const w = p.getAttribute("w") || 1, h = p.getAttribute("h") || 1;
+      const fillAttr = p.getAttribute("fill") === "none" ? "none" : fillColor || "none";
+      out += `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;overflow:visible">` +
+        `<path d="${d}" fill="${fillAttr}" stroke="${lineColor || "none"}" stroke-width="${lineWidth}" vector-effect="non-scaling-stroke"/></svg>`;
+    }
+    return out;
+  }
+
+  // Where a floating object sits, in px from the page's top-left corner.
+  function place(n, size, frames) {
+    const f = frames[n && n.getAttribute("relativeFrom")] || frames.margin;
+    const off = child(n, "posOffset"), al = child(n, "align");
+    if (off) return f.start + Number(off.textContent) / EMU;
+    const a = al && al.textContent;
+    return a === "center" ? f.start + (f.size - size) / 2 : a === "right" || a === "bottom" ? f.start + f.size - size : f.start;
+  }
+
+  function frames() {
+    const m = ctx.m;
+    const h = { page: { start: 0, size: A4.w }, margin: { start: m.left, size: A4.w - m.left - m.right },
+      leftMargin: { start: 0, size: m.left }, rightMargin: { start: A4.w - m.right, size: m.right } };
+    h.column = h.character = h.margin;
+    const v = { page: { start: 0, size: A4.h }, margin: { start: m.top, size: A4.h - m.top - m.bottom },
+      topMargin: { start: 0, size: m.top }, bottomMargin: { start: A4.h - m.bottom, size: m.bottom },
+      paragraph: { start: ctx.paraTop, size: 0 } };
+    v.line = v.paragraph;
+    return { h, v };
+  }
+
+  function drawing(d) {
+    const box = child(d, "inline") || child(d, "anchor");
+    const ext = child(box, "extent");
+    if (!box || !ext) return "";
+    const w = Number(ext.getAttribute("cx")) / EMU, h = Number(ext.getAttribute("cy")) / EMU;
+    const data = deep(box, "graphicData");
+    const g = data && data.children[0];
+    const inner = g ? graphic(g, w, h) : "";
+    if (box.localName === "inline") return `<span style="display:inline-block;position:relative;width:${w}px;height:${h}px;vertical-align:bottom;text-indent:0">${inner}</span>`;
+    const f = frames();
+    const x = place(child(box, "positionH"), w, f.h), y = place(child(box, "positionV"), h, f.v);
+    // Placed from its own paragraph: drawn inside that paragraph (which is position:relative).
+    if (["paragraph", "line"].includes((child(box, "positionV") || box).getAttribute("relativeFrom"))) {
+      return `<span style="position:absolute;left:${x - ctx.m.left}px;top:${y - ctx.paraTop}px;width:${w}px;height:${h}px;text-indent:0">${inner}</span>`;
+    }
+    ctx.anchors.push({ behind: box.getAttribute("behindDoc") === "1",
+      html: `<div style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px">${inner}</div>` });
+    return "";
+  }
+
+  // Old-style (VML) picture: here only the faded logo watermark, centred in the margins.
+  function vml(p) {
+    const shape = deep(p, "shape"), img = deep(p, "imagedata");
+    if (!shape || !img) return "";
+    const st = shape.getAttribute("style") || "";
+    const size = (k) => { const m_ = new RegExp("(?:^|;)" + k + ":([\\d.]+)pt").exec(st); return m_ ? Number(m_[1]) * 4 / 3 : 0; };
+    const w = size("width"), h = size("height");
+    const m = ctx.m, x = m.left + (A4.w - m.left - m.right - w) / 2, y = m.top + (A4.h - m.top - m.bottom - h) / 2;
+    const washout = img.getAttribute("gain") || img.getAttribute("blacklevel");
+    ctx.anchors.push({ behind: true, html: `<div style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px">${
+      image(img.getAttributeNS(R, "id"), washout ? "opacity:.18" : "")}</div>` });
+    return "";
   }
 
   function body(xml, styles, label, container) {
     const doc = parse(xml);
     const root = container ? doc.getElementsByTagNameNS(W, container)[0] : doc.documentElement;
-    return kids(root, "p").map((p) => paragraph(p, styles, label));
+    ctx.styles = styles;
+    ctx.label = label;
+    return blocks(root, styles, label);
   }
 
   // ---- Page --------------------------------------------------------------------------
@@ -216,15 +448,31 @@
     for (const [k, d] of Object.entries({ top: 1440, bottom: 1440, left: 1440, right: 1440, header: 720, footer: 720 })) m[k] = px(num(mar, k) ?? d);
     const titlePg = on(kid(sect, "titlePg"));
     const link = rels(files["word/_rels/document.xml.rels"]);
+    ctx.m = m;
+    ctx.files = files;
+    // Renders one part with its own pictures (rels); returns its HTML and floating pictures.
+    const withRels = (target, paraTop, fn) => {
+      ctx.rels = rels(files[target.replace(/^word\//, "word/_rels/") + ".rels"]);
+      ctx.paraTop = paraTop;
+      ctx.anchors = [];
+      return { html: fn(), anchors: ctx.anchors };
+    };
     // Page 1 uses the "first" header/footer when the letter has a different first page.
     const part = (tag, first) => {
       const refs = kids(sect, tag);
       const ref = refs.find((r) => val(r, "type") === (first && titlePg ? "first" : "default"));
-      const xml = ref && files[link[ref.getAttributeNS(R, "id")]];
-      const html = xml ? decorate(body(xml, styles, label).join("")) : "";
-      return html.replace(/<[^>]+>|\s/g, "") ? html : "";
+      const target = ref && link[ref.getAttributeNS(R, "id")];
+      if (!target || !files[target]) return null;
+      const r = withRels(target, tag === "headerReference" ? m.header : A4.h - m.footer,
+        () => decorate(body(files[target], styles, label).join("")));
+      return r.anchors.length || /<img/.test(r.html) || r.html.replace(/<[^>]+>|\s/g, "") ? r : null;
     };
-    paras = paras || body(files["word/document.xml"], styles, label, "body").map(decorate);
+    let bodyAnchors = [];
+    if (!paras) {
+      const r = withRels("word/document.xml", m.top, () => body(files["word/document.xml"], styles, label, "body").map(decorate));
+      paras = r.html;
+      bodyAnchors = r.anchors;
+    }
     const width = A4.w - m.left - m.right, limit = A4.h - m.top - m.bottom;
 
     const probe = document.createElement("div");
@@ -238,10 +486,12 @@
     return starts.map((start, i) => {
       const header = part("headerReference", i === 0), footer = part("footerReference", i === 0);
       const box = (style, html) => `<div class="hf" style="left:${m.left}px;right:${m.right}px;${style}">${html}</div>`;
-      return `<div class="sheet" style="width:${A4.w}px;height:${A4.h}px">` +
-        (header ? box(`top:${m.header}px`, header) : "") +
+      const anchors = [...(header ? header.anchors : []), ...(footer ? footer.anchors : []), ...(i === 0 ? bodyAnchors : [])];
+      const layer = (behind) => anchors.filter((a) => a.behind === behind).map((a) => a.html).join("");
+      return `<div class="sheet" style="width:${A4.w}px;height:${A4.h}px">` + layer(true) +
+        (header ? box(`top:${m.header}px`, header.html) : "") +
         box(`top:${m.top}px`, `<div class="flow">${paras.slice(start, starts[i + 1]).join("")}</div>`) +
-        (footer ? box(`bottom:${m.footer}px`, footer) : "") +
+        (footer ? box(`bottom:${m.footer}px`, footer.html) : "") + layer(false) +
         "</div>";
     }).join("");
   }

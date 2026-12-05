@@ -143,10 +143,82 @@ test("missing fields are reported", async () => {
   assert.deepStrictEqual(missing.sort(), ["Email", "Passport no."]);
 });
 
-test("templates.js matches templates/", () => {
-  const js = fs.readFileSync(path.join(ROOT, "templates.js"), "utf8");
-  const list = JSON.parse(js.slice(js.indexOf("["), js.lastIndexOf("]") + 1));
-  for (const t of list) {
+function bundle(file) {
+  const js = fs.readFileSync(path.join(ROOT, file), "utf8");
+  return JSON.parse(js.slice(js.indexOf(".concat(") + 8, js.lastIndexOf(")")));
+}
+
+test("templates.js and templates-ph.js match templates/", () => {
+  const za = bundle("templates.js"), ph = bundle("templates-ph.js");
+  assert.strictEqual(za.length, 5);
+  assert.strictEqual(ph.length, 8);
+  for (const t of za) {
     assert.strictEqual(t.data, fs.readFileSync(path.join(ROOT, "templates", t.file + ".docx")).toString("base64"));
   }
+  for (const t of ph) {
+    if (t.pages) { assert.ok(t.pages.length && t.pages[0].svg.startsWith("<svg"), t.file); continue; }
+    assert.strictEqual(t.data, fs.readFileSync(path.join(ROOT, "templates", "ph", t.file + ".docx")).toString("base64"));
+  }
+});
+
+// ---- Philippines ----------------------------------------------------------
+
+const PH = {
+  sFirst: "Arjun", sMiddle: "K", sSurname: "Nair", sSex: "male", sDob: "2005-03-09", sBirthPlace: "Kochi",
+  sCivil: "single", sReligion: "Hindu", sHealth: "Good", sMobile: "9000000001", sEmail: "arjun@example.com",
+  address: "Thekkethil House, Kakkanad, Ernakulam, Kerala 682030", passport: "z1234567", ppPlace: "Kochi",
+  ppIssue: "2022-01-10", ppExpiry: "2032-01-09", fatherName: "Ravi Nair", fatherEmail: "ravi@example.com",
+  fatherMobile: "9000000002", motherName: "Lekha Nair", motherEmail: "lekha@example.com", motherMobile: "9000000003",
+  sponsor: "father", spAge: "52", spPassport: "p7654321", spPpPlace: "Kochi", spPpDate: "2020-05-04", city: "Kochi",
+  regNo: "AER-0042", course: "Commercial Pilot Licence (CPL) – Package A", batchStart: "2027-02-01",
+  feeUsd: "45000", otherUsd: "3000", livingUsd: "5000", date: "2026-12-05",
+  adminName: "Anu", adminPhone: "9000000010", coordName: "Binu", coordPhone: "9000000011",
+};
+const PH_FILES = ["T01_Appointment_Email", "T04_Covering_Letter", "T05_Financial_Support", "T08_Appointment_Checklist",
+  "T11_Joining_Letter", "T12_Joining_Letter_Email"];
+
+async function fillPh(file, form) {
+  const bytes = fs.readFileSync(path.join(ROOT, "templates", "ph", file + ".docx"));
+  const { data, missing } = await F.fillDocx(JSZip, bytes, F.computePhValues(form));
+  const zip = await JSZip.loadAsync(data);
+  let text = "";
+  for (const name of Object.keys(zip.files).filter((n) => F.PART_RE.test(n)).sort()) {
+    const xml = await zip.file(name).async("string");
+    text += xml.replace(/<w:br\/>/g, "\n").replace(/<\/w:p>/g, "\n").replace(/<[^>]+>/g, "") + "\n";
+  }
+  return { text: text.replace(/&amp;/g, "&"), missing };
+}
+
+for (const file of PH_FILES) {
+  test(`${file}: fills every placeholder, no yellow labels left`, async () => {
+    const { text, missing } = await fillPh(file, PH);
+    assert.deepStrictEqual(missing, []);
+    assert.ok(!text.includes("{{") && !/\[[A-Z][^\]]*\]/.test(text), text.match(/\{\{\w+\}\}|\[[A-Z][^\]]*\]/g));
+    assert.ok(!/yellow field|Template note/.test(text), "admin notes removed");
+  });
+}
+
+test("philippines wording", async () => {
+  const c = (await fillPh("T04_Covering_Letter", PH)).text;
+  assert.ok(c.includes("I am Mr Arjun K Nair, a citizen of India, holding Indian Passport Number Z1234567."));
+  assert.ok(c.includes("commence on 01-Feb-2027.") && c.includes("Date: 05-Dec-2026"));
+  const f = (await fillPh("T05_Financial_Support", Object.assign({}, PH, { sSex: "female", sponsor: "mother" }))).text;
+  assert.ok(f.includes("I, Lekha Nair, aged 52 years, mother of Ms Arjun K Nair, residing at Thekkethil House, Kakkanad,"));
+  assert.ok(f.includes("issued at Kochi on 04-May-2020.") && f.includes("my daughter during her entire training"));
+  assert.ok(f.includes("Course fees: USD 45,000") && f.includes("Living expenses / pocket money: USD 5,000"));
+  const j = (await fillPh("T12_Joining_Letter_Email", PH)).text;
+  assert.ok(j.includes("CC: lekha@example.com, ceo@aerowis.com") === false && j.includes("CC: ravi@example.com, ceo@aerowis.com"));
+  assert.ok(j.includes("by 12-Dec-2026") && j.includes("Dear Arjun,"));
+  const l = (await fillPh("T11_Joining_Letter", PH)).text;
+  assert.ok(l.includes("Anu · 9000000010") && l.includes("Binu · 9000000011") && l.includes("USD 45,000"));
+});
+
+test("pdf forms report what is missing", () => {
+  const forms = require("../forms.js");
+  const visa = { file: "T02_Visa_Application_Form", pages: [] };
+  const v = F.computePhValues(PH);
+  assert.strictEqual(v.dob, "09/03/05");
+  assert.strictEqual(v.age, "21");
+  assert.deepStrictEqual(forms.missing(visa, v).sort(), ["Length of stay (days)", "Port of entry"]);
+  assert.deepStrictEqual(forms.missing({ file: "T07_Registration_Form" }, v), ["Stay in ROYHLE accommodation"]);
 });

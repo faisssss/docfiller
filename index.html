@@ -68,7 +68,7 @@
   .sheet { position: relative; box-sizing: border-box; background: #fff; color: #000; overflow: hidden;
            box-shadow: 0 2px 10px rgba(0,0,0,.12); }
   .pages .sheet + .sheet { margin-top: 16px; }
-  .sheet .p { margin: 0; white-space: pre-wrap; overflow-wrap: break-word; }
+  .sheet .p { position: relative; margin: 0; white-space: pre-wrap; overflow-wrap: break-word; }
   .sheet .hf { position: absolute; }
   .page mark { background: var(--fill); color: inherit; border-radius: 2px; }
   .page mark.miss { background: var(--miss); color: var(--miss-ink); font: italic 9pt system-ui, sans-serif; padding: 0 3px; }
@@ -85,12 +85,27 @@
     #print .sheet:last-child { break-after: auto; }
   }
   .note { font-size: 12.5px; color: var(--muted); margin-top: 8px; }
+  select { display: block; width: 100%; margin-top: 4px; padding: 8px 10px; font: inherit; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
+  header .country { max-width: 520px; margin-top: 12px; }
+  header .country span { padding: 9px 10px; font-weight: 600; }
+  header .country small { font-weight: 400; opacity: .8; }
+  /* PDF forms (forms.js): page picture with the answers on top. */
+  .sheet.form .bg { position: absolute; top: 0; }
+  .sheet .ans { position: absolute; line-height: 1; white-space: nowrap; overflow: hidden; color: #111;
+                font-family: Arial, Helvetica, sans-serif; }
+  .sheet .ans.tick { transform: translate(-50%, -50%); font-weight: bold; overflow: visible; }
+  .sheet .ans mark.miss { font-size: inherit; padding: 0 2px; }
+  .sheet .tr table { margin: 0; }
 </style>
 </head>
 <body>
 <header>
   <h1>Visa Letter Filler</h1>
-  <p>Fill in one student, check the preview, save all 5 letters as PDF. Nothing is saved or sent anywhere — it all stays in this browser tab.</p>
+  <p>Fill in one student, check the preview, save the documents as PDF. Nothing is saved or sent anywhere — it all stays in this browser tab.</p>
+  <div class="seg country" role="radiogroup" aria-label="Country">
+    <label><input type="radio" name="country" value="za" checked><span>South Africa <small>· 5 letters</small></span></label>
+    <label><input type="radio" name="country" value="ph"><span>Philippines <small>· 8 documents</small></span></label>
+  </div>
 </header>
 
 <main>
@@ -181,8 +196,142 @@
 
     <div class="actions">
       <button type="submit" class="primary" id="download">Save all 5 letters as PDF</button>
-      <button type="button" id="wordAll" title="All 5 letters as Word files in a .zip">Word (.zip)</button>
-      <button type="button" id="clear">Clear</button>
+      <button type="button" id="wordAll" data-act="word" title="All 5 letters as Word files in a .zip">Word (.zip)</button>
+      <button type="button" id="clear" data-act="clear">Clear</button>
+    </div>
+  </form>
+
+  <form id="formPh" autocomplete="off" novalidate hidden>
+    <section>
+      <h2>Student <small style="text-transform:none;letter-spacing:0">— as in the passport</small></h2>
+      <div class="row three">
+        <label>First name <input type="text" name="sFirst"></label>
+        <label>Middle name <small>(optional)</small><input type="text" name="sMiddle"></label>
+        <label>Surname <input type="text" name="sSurname"></label>
+      </div>
+      <div class="row">
+        <div><label>Sex</label>
+          <div class="seg" role="radiogroup">
+            <label><input type="radio" name="sSex" value="male" checked><span>Male</span></label>
+            <label><input type="radio" name="sSex" value="female"><span>Female</span></label>
+          </div><br></div>
+        <label>Civil status
+          <select name="sCivil"><option value="single">Single</option><option value="married">Married</option>
+            <option value="widowed">Widowed</option><option value="separated">Legally separated</option></select></label>
+      </div>
+      <div class="row">
+        <label>Date of birth <input type="date" name="sDob"></label>
+        <label>Place of birth <input type="text" name="sBirthPlace"></label>
+      </div>
+      <div class="row">
+        <label>Religion <input type="text" name="sReligion"></label>
+        <label>Condition of health <input type="text" name="sHealth" value="Good"></label>
+      </div>
+      <div class="row">
+        <label>Mobile <input type="tel" name="sMobile"></label>
+        <label>Email <input type="email" name="sEmail"></label>
+      </div>
+      <div class="row">
+        <label>Landline <small>(optional)</small><input type="tel" name="landline"></label>
+        <label>National ID no. <small>(optional, e.g. Aadhaar)</small><input type="text" name="nationalId"></label>
+      </div>
+      <label>Home address <small>(one line with commas, or one part per line)</small><textarea name="address"></textarea></label>
+    </section>
+
+    <section>
+      <h2>Passport</h2>
+      <div class="row">
+        <label>Passport no. <input type="text" name="passport"></label>
+        <label>Place of issue <input type="text" name="ppPlace" placeholder="e.g. Kozhikode"></label>
+      </div>
+      <div class="row">
+        <label>Date of issue <input type="date" name="ppIssue"></label>
+        <label>Expiry date <input type="date" name="ppExpiry"></label>
+      </div>
+    </section>
+
+    <section>
+      <h2>Parents</h2>
+      <div class="row three">
+        <label>Father's name <input type="text" name="fatherName"></label>
+        <label>Father's email <input type="email" name="fatherEmail"></label>
+        <label>Father's mobile <input type="tel" name="fatherMobile"></label>
+      </div>
+      <div class="row three">
+        <label>Mother's name <input type="text" name="motherName"></label>
+        <label>Mother's email <input type="email" name="motherEmail"></label>
+        <label>Mother's mobile <input type="tel" name="motherMobile"></label>
+      </div>
+    </section>
+
+    <section>
+      <h2>Sponsor <small style="text-transform:none;letter-spacing:0">— signs the financial support affidavit</small></h2>
+      <div><label>Sponsoring parent <small>(if the mother signs, an NOC from the father is also needed)</small></label>
+        <div class="seg" role="radiogroup">
+          <label><input type="radio" name="sponsor" value="father" checked><span>Father</span></label>
+          <label><input type="radio" name="sponsor" value="mother"><span>Mother</span></label>
+        </div><br></div>
+      <div class="row">
+        <label>Sponsor's age <input type="number" name="spAge" min="18" max="120"></label>
+        <label>Sponsor's passport no. <input type="text" name="spPassport"></label>
+      </div>
+      <div class="row">
+        <label>Passport place of issue <input type="text" name="spPpPlace"></label>
+        <label>Passport date of issue <input type="date" name="spPpDate"></label>
+      </div>
+      <label>Sponsor's address <small>(leave empty if same as the student's)</small><input type="text" name="spAddress"></label>
+      <label>City where it is signed <small>(also "Place" on the registration form)</small><input type="text" name="city"></label>
+    </section>
+
+    <section>
+      <h2>Course &amp; visa</h2>
+      <div class="row">
+        <label>Aerowis reg. no. <input type="text" name="regNo"></label>
+        <label>Batch start date <input type="date" name="batchStart"></label>
+      </div>
+      <label>Course <small>(add the package / quotation code)</small><input type="text" name="course" value="Commercial Pilot Licence (CPL)"></label>
+      <div class="row three">
+        <label>Course fee (USD) <input type="text" name="feeUsd" inputmode="decimal"></label>
+        <label>Other expenses (USD) <input type="text" name="otherUsd" inputmode="decimal"></label>
+        <label>Living / pocket money (USD) <input type="text" name="livingUsd" inputmode="decimal"></label>
+      </div>
+      <div class="row three">
+        <label>Length of stay (days) <input type="number" name="stayDays" min="1"></label>
+        <label>Port of entry <input type="text" name="portEntry" placeholder="e.g. Manila"></label>
+        <label>Destination after <input type="text" name="destAfter" value="N/A"></label>
+      </div>
+      <div><label>Will stay in ROYHLE accommodation</label>
+        <div class="seg" role="radiogroup">
+          <label><input type="radio" name="accommodation" value="yes"><span>Yes</span></label>
+          <label><input type="radio" name="accommodation" value="no"><span>No</span></label>
+        </div><br></div>
+      <div class="row">
+        <label>Sponsor in the Philippines <small>(visa form, optional)</small><input type="text" name="phSponsorName"></label>
+        <label>Their contact no. <input type="text" name="phSponsorContact"></label>
+      </div>
+    </section>
+
+    <section>
+      <h2>Date on the documents</h2>
+      <label>Date <small>(the joining letter email asks for a reply 7 days later)</small><input type="date" name="date"></label>
+    </section>
+
+    <section>
+      <h2>Aerowis staff <small style="text-transform:none;letter-spacing:0">— saved in this browser</small></h2>
+      <div class="row">
+        <label>Flight Training Admin <input type="text" name="adminName"></label>
+        <label>Admin phone <input type="tel" name="adminPhone"></label>
+      </div>
+      <div class="row">
+        <label>Flight Training Coordinator <input type="text" name="coordName"></label>
+        <label>Coordinator phone <input type="tel" name="coordPhone"></label>
+      </div>
+    </section>
+
+    <div class="actions">
+      <button type="submit" class="primary">Save all 8 documents as PDF</button>
+      <button type="button" data-act="word" title="The 6 Word documents in a .zip (the 2 forms are PDF only)">Word (.zip)</button>
+      <button type="button" data-act="clear">Clear</button>
     </div>
   </form>
 
@@ -207,6 +356,7 @@
 <script src="templates.js"></script>
 <script src="fill.js"></script>
 <script src="render.js"></script>
+<script src="forms.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

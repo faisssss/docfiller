@@ -155,6 +155,94 @@
     };
   }
 
+  // ---- Philippines -------------------------------------------------------
+
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September",
+    "October", "November", "December"];
+
+  function isoParts(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
+    return m ? { y: Number(m[1]), m: Number(m[2]), d: Number(m[3]) } : null;
+  }
+  const pad = (n) => String(n).padStart(2, "0");
+  // "2026-12-05" -> "05-Dec-2026" (the PH templates), "05/12/26", "05/12/2026" (the visa form)
+  function dmy(iso, style) {
+    const p = isoParts(iso);
+    if (!p) return "";
+    if (style === "/yy") return `${pad(p.d)}/${pad(p.m)}/${String(p.y).slice(2)}`;
+    if (style === "/yyyy") return `${pad(p.d)}/${pad(p.m)}/${p.y}`;
+    return `${pad(p.d)}-${MONTHS[p.m - 1]}-${p.y}`;
+  }
+  function addDays(iso, n) {
+    const p = isoParts(iso);
+    if (!p) return "";
+    const d = new Date(Date.UTC(p.y, p.m - 1, p.d + n));
+    return d.toISOString().slice(0, 10);
+  }
+  function ageOn(birthIso, onIso) {
+    const b = isoParts(birthIso), o = isoParts(onIso);
+    if (!b || !o) return "";
+    return String(o.y - b.y - (o.m < b.m || (o.m === b.m && o.d < b.d) ? 1 : 0));
+  }
+  // "5000" -> "5,000"; anything that isn't a number is kept as typed.
+  function usd(text) {
+    const n = parseAmount(String(text || "").replace(/usd|\$/gi, ""));
+    return Number.isNaN(n) ? String(text || "").trim() : n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  }
+
+  function computePhValues(form) {
+    const t = (k) => String(form[k] || "").trim();
+    const male = form.sSex !== "female";
+    const isFather = form.sponsor !== "mother";
+    const lines = addressLines(form.address);
+    const date = form.date || "";
+    const start = isoParts(form.batchStart);
+    return {
+      // Word templates
+      sName: [t("sFirst"), t("sMiddle"), t("sSurname")].filter(Boolean).join(" "),
+      sFirst: t("sFirst"), sTitle: male ? "Mr" : "Ms",
+      child: male ? "son" : "daughter", his: male ? "his" : "her",
+      sEmail: t("sEmail"), sMobile: t("sMobile"),
+      address: lines.join(", "), addressBlock: lines.join("\n"),
+      passport: t("passport").toUpperCase(),
+      batchStart: dmy(form.batchStart),
+      sponsorName: t(isFather ? "fatherName" : "motherName"), spRel: isFather ? "father" : "mother",
+      spAge: t("spAge"), spPassport: t("spPassport").toUpperCase(), spPpPlace: t("spPpPlace"),
+      spPpDate: dmy(form.spPpDate), spAddress: t("spAddress") ? addressLines(form.spAddress).join(", ") : lines.join(", "),
+      feeUsd: usd(form.feeUsd), otherUsd: usd(form.otherUsd), livingUsd: usd(form.livingUsd),
+      city: t("city"), date: dmy(date), replyBy: dmy(addDays(date, 7)),
+      adminName: t("adminName"), adminPhone: t("adminPhone"), coordName: t("coordName"), coordPhone: t("coordPhone"),
+      regNo: t("regNo"), course: t("course"),
+      parentEmail: t(isFather ? "fatherEmail" : "motherEmail") || t(isFather ? "motherEmail" : "fatherEmail"),
+      // PDF forms only (forms.js)
+      surname: t("sSurname"), givenNames: [t("sFirst"), t("sMiddle")].filter(Boolean).join(" "),
+      sMiddle: t("sMiddle"), male, sex: male ? "Male" : "Female",
+      dob: dmy(form.sDob, "/yy"), dobLong: dmy(form.sDob, "/yyyy"), age: ageOn(form.sDob, date),
+      birthPlace: t("sBirthPlace"), civil: form.sCivil || "single", religion: t("sReligion"), health: t("sHealth"),
+      landline: t("landline"), nationalId: t("nationalId"),
+      ppPlace: t("ppPlace"), ppIssue: dmy(form.ppIssue, "/yy"), ppExpiry: dmy(form.ppExpiry, "/yy"),
+      ppExpiryLong: dmy(form.ppExpiry, "/yyyy"),
+      fatherName: t("fatherName"), fatherEmail: t("fatherEmail"), fatherMobile: t("fatherMobile"),
+      motherName: t("motherName"), motherEmail: t("motherEmail"), motherMobile: t("motherMobile"),
+      stayDays: t("stayDays"), portEntry: t("portEntry"), destAfter: t("destAfter"),
+      phSponsorName: t("phSponsorName"), phSponsorContact: t("phSponsorContact"),
+      accommodation: form.accommodation === "yes" ? "Yes" : form.accommodation === "no" ? "No" : "",
+      joinMonth: start ? MONTHS_LONG[start.m - 1] : "", joinYear: start ? String(start.y).slice(2) : "",
+      dateSlash: dmy(date, "/yyyy"),
+    };
+  }
+
+  Object.assign(LABELS, {
+    sFirst: "First name", sEmail: "Student email", sMobile: "Student mobile", batchStart: "Batch start date",
+    sponsorName: "Sponsor's name (father/mother)", spAge: "Sponsor's age", spPassport: "Sponsor's passport no.",
+    spPpPlace: "Sponsor's passport place of issue", spPpDate: "Sponsor's passport issue date", spAddress: "Home address",
+    feeUsd: "Course fee (USD)", otherUsd: "Other expenses (USD)", livingUsd: "Living expenses (USD)",
+    city: "City (where signed)", date: "Date", replyBy: "Date", adminName: "Admin name", adminPhone: "Admin phone",
+    coordName: "Coordinator name", coordPhone: "Coordinator phone", regNo: "Aerowis reg. no.", course: "Course",
+    parentEmail: "Parent's email",
+  });
+
   // ---- Filling the .docx -------------------------------------------------
 
   const PART_RE = /^word\/(document|header\d+|footer\d+)\.xml$/;
@@ -193,7 +281,7 @@
   }
 
   const api = { SCHOOLS, LABELS, OPTIONAL, amountInWords, formatIndian, parseAmount, addressLines,
-    computeValues, fillXml, fillDocx, PART_RE };
+    computeValues, computePhValues, fillXml, fillDocx, PART_RE };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.DocFill = api;
 })(typeof window !== "undefined" ? window : globalThis);

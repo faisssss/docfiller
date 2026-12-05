@@ -215,19 +215,131 @@ def build(name, spec):
     return out
 
 
+# ---- Philippines -----------------------------------------------------------
+# These templates mark each blank with a yellow highlight and a [bracketed] label.
+# Each yellow run becomes a placeholder: PH_FIELDS maps the label; "seq" lists the
+# placeholder for each repeat of a label that means different things in one document.
+# "drop" deletes the paragraphs that start with these words (notes for the admin).
+
+PH_FIELDS = {
+    "[Student Full Name]": "{{sName}}", "[Student Full Name as in Passport]": "{{sName}}",
+    "[Mr/Ms Student Full Name]": "{{sTitle}} {{sName}}", "[Student Name]": "{{sFirst}}",
+    "[Student Email]": "{{sEmail}}", "[Email Address]": "{{sEmail}}",
+    "[Mobile Number]": "{{sMobile}}", "[Phone Number]": "{{sMobile}}", "[Student Phone]": "{{sMobile}}",
+    "[Address]": "{{addressBlock}}", "[Passport Number]": "{{passport}}", "[Student Passport Number]": "{{passport}}",
+    "[Batch Start Date]": "{{batchStart}}",
+    "[Sponsor Full Name]": "{{sponsorName}}", "[Age]": "{{spAge}}", "[father/mother]": "{{spRel}}",
+    "[Sponsor's Full Address]": "{{spAddress}}", "[Sponsor Passport Number]": "{{spPassport}}",
+    "[Place of Issue]": "{{spPpPlace}}", "[son/daughter]": "{{child}}", "[his/her]": "{{his}}",
+    "[Amount as per quotation]": "{{feeUsd}}", "[City]": "{{city}}",
+    "[Bank statement of the sponsor for the last 6 months, sealed and signed by the bank]":
+        "Bank statement of the sponsor for the last 6 months, sealed and signed by the bank",
+    "[Copy of the sponsor's passport]": "Copy of the sponsor's passport",
+    "[Admin Name]": "{{adminName}}", "[Coordinator Name]": "{{coordName}}",
+    "[Aerowis Reg. No.]": "{{regNo}}",
+    "[ROYHLE Aviation Academy, Philippines]": "ROYHLE Aviation Academy, Philippines",
+    "[Commercial Pilot Licence (CPL) \u2013 package / quotation code]": "{{course}}",
+    "[USD amount as per quotation]": "USD {{feeUsd}}",
+    "[Parent / Guardian Email]": "{{parentEmail}}",
+    "[Partner School]": "ROYHLE Aviation Academy", "[Partner School, Country]": "ROYHLE Aviation Academy, Philippines",
+}
+
+PH_SPECS = {
+    "T01_Appointment_Email": {"title": "Appointment Email", "drop": ["Drafted by the Flight"]},
+    "T02_Visa_Application_Form": {"title": "Visa Application Form", "pdf": True},
+    "T04_Covering_Letter": {"title": "Covering Letter", "seq": {"[dd-mmm-yyyy]": ["{{date}}"]}},
+    "T05_Financial_Support": {"title": "Financial Support", "drop": ["Template note"],
+        "seq": {"[dd-mmm-yyyy]": ["{{spPpDate}}", "{{date}}", "{{date}}"],
+                "[Amount]": ["{{otherUsd}}", "{{livingUsd}}"]}},
+    "T07_Registration_Form": {"title": "Registration Form", "pdf": True},
+    "T08_Appointment_Checklist": {"title": "Appointment Checklist", "seq": {"[Phone]": ["{{adminPhone}}"]}},
+    "T11_Joining_Letter": {"title": "Joining Letter",
+        "seq": {"[dd-mmm-yyyy]": ["{{date}}", "{{batchStart}}"], "[Phone]": ["{{adminPhone}}", "{{coordPhone}}"]}},
+    "T12_Joining_Letter_Email": {"title": "Joining Letter Email", "drop": ["Sent by the Flight"],
+        "seq": {"[dd-mmm-yyyy]": ["{{replyBy}}"], "[Phone]": ["{{adminPhone}}"]}},
+}
+
+
+def is_yellow(r):
+    h = r.find("w:rPr/w:highlight", NS)
+    return h is not None and h.get(w("val")) == "yellow"
+
+
+def para_text(p):
+    return "".join(run_text(r) for r in p.iter(w("r")))
+
+
+def build_ph(name, spec):
+    zin = zipfile.ZipFile(ROOT / "originals" / "ph" / f"{name}.docx")
+    part_names = ["word/document.xml"] + sorted(
+        n for n in zin.namelist() if re.match(r"word/(header|footer)\d+\.xml$", n))
+    roots = {p: etree.fromstring(zin.read(p)) for p in part_names}
+    seq = {k: list(v) for k, v in spec.get("seq", {}).items()}
+    for root in roots.values():
+        for p in list(root.iter(w("p"))):
+            if any(para_text(p).startswith(d) for d in spec.get("drop", [])):
+                p.getparent().remove(p)
+        for r in root.iter(w("r")):
+            if not is_yellow(r):
+                continue
+            label = run_text(r).strip()
+            if label in seq:
+                if not seq[label]:
+                    sys.exit(f"{name}: more {label} than listed in seq")
+                value = seq[label].pop(0)
+            elif label in PH_FIELDS:
+                value = PH_FIELDS[label]
+            else:
+                sys.exit(f"{name}: no placeholder for yellow text {label!r}")
+            set_run_text(r, new_text(run_text(r), value))
+        for h in list(root.iter(w("highlight"))):
+            h.getparent().remove(h)
+    left = {k: v for k, v in seq.items() if v}
+    if left:
+        sys.exit(f"{name}: seq entries not used: {left}")
+    out = ROOT / "templates" / "ph" / f"{name}.docx"
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            data = zin.read(item.filename)
+            if item.filename in roots:
+                data = etree.tostring(roots[item.filename], xml_declaration=True,
+                                      encoding="UTF-8", standalone=True)
+            zout.writestr(item, data)
+    return out
+
+
+def pdf_pages(name):
+    """A flat PDF form becomes one SVG per page (vector, prints sharp); the app
+    writes the answers on top. Needs PyMuPDF."""
+    import pymupdf
+    doc = pymupdf.open(ROOT / "originals" / "ph" / f"{name}.pdf")
+    return [{"w": round(p.rect.width, 2), "h": round(p.rect.height, 2),
+             "svg": p.get_svg_image(text_as_path=True)} for p in doc]
+
+
 def main():
-    (ROOT / "templates").mkdir(exist_ok=True)
+    (ROOT / "templates" / "ph").mkdir(parents=True, exist_ok=True)
     bundle = []
+    ph = []  # in its own file (fonts make it ~6 MB), loaded only when Philippines is picked
     for name, spec in SPECS.items():
         out = build(name, spec)
-        bundle.append({"file": name, "title": spec["title"],
+        bundle.append({"file": name, "title": spec["title"], "country": "za",
                        "data": base64.b64encode(out.read_bytes()).decode()})
         print("built", out.relative_to(ROOT))
-    js = "// Generated by tools/build_templates.py - do not edit by hand.\n"
-    js += "window.LETTER_TEMPLATES = " + json.dumps(bundle, indent=1) + ";\n"
-    (ROOT / "templates.js").write_text(js)
-    print("built templates.js")
-
+    for name, spec in PH_SPECS.items():
+        if spec.get("pdf"):
+            ph.append({"file": name, "title": spec["title"], "country": "ph", "pages": pdf_pages(name)})
+            print("built", name, "(pdf form)")
+            continue
+        out = build_ph(name, spec)
+        ph.append({"file": name, "title": spec["title"], "country": "ph",
+                   "data": base64.b64encode(out.read_bytes()).decode()})
+        print("built", out.relative_to(ROOT))
+    for path, items in (("templates.js", bundle), ("templates-ph.js", ph)):
+        js = "// Generated by tools/build_templates.py - do not edit by hand.\n"
+        js += "window.LETTER_TEMPLATES = (window.LETTER_TEMPLATES || []).concat(" + json.dumps(items, indent=1) + ");\n"
+        (ROOT / path).write_text(js, encoding="utf-8")
+        print("built", path)
 
 if __name__ == "__main__":
     main()

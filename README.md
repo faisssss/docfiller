@@ -1,5 +1,9 @@
 # Visa Letter Filler
 
+Pick **South Africa** or **Philippines** at the top. Each has its own form and documents.
+
+## South Africa
+
 Fills the 5 South Africa visa letters for a student from one short form:
 
 1. Sponsorship Letter
@@ -31,7 +35,26 @@ or **…as Word** (the letter on screen). Press **Clear** before the next studen
 To change a letter's wording for one student, click into the preview and type. The change goes into
 the PDF (not the Word files), and that letter stops following the form until you press **Reset this letter**.
 
-## Built-in choices
+## Philippines
+
+Fills 8 documents from one form: Consulate appointment email, Visa application form, Covering
+letter, Affidavit of financial support, ROYHLE registration form, Appointment checklist, Joining
+letter, Joining letter email. The two emails come out as documents to copy from.
+
+- The visa and registration forms are PDFs without fillable boxes. The page shows each page as a
+  picture and types the answers on top, in CAPITALS (emails stay as typed). They can't be saved as Word.
+- Fixed answers on the forms: single entry; purpose "Others: Pilot training"; all Yes/No questions
+  "No" except "sponsor in the Philippines" (Yes when a name is given); CPL, self-sponsored,
+  introduced by a consultancy ("Aerowis Aviation").
+- The Aerowis staff details (admin and coordinator names and phones) are remembered in that
+  browser and stay after **Clear**.
+- The Philippines files (~6 MB) load the first time you switch to it.
+
+To change a Philippines template, edit it in `originals/ph/` (fields are yellow-highlighted
+`[Labels]`, mapped in `PH_FIELDS` / `PH_SPECS` in `tools/build_templates.py`) and rebuild.
+Answer positions on the two PDF forms are in `forms.js`.
+
+## Built-in choices (South Africa)
 
 | Field | Behaviour |
 |---|---|
@@ -74,9 +97,10 @@ templates. Edit it in `originals/` and rebuild.
 |---|---|
 | `index.html`, `app.js` | The page: form, preview, downloads |
 | `fill.js` | Wording rules, amounts in words, filling the templates |
+| `forms.js` | Where the answers go on the two Philippines PDF forms |
 | `render.js` | Lays a filled letter out as pages like Word does, for the preview and the PDF |
-| `templates/`, `templates.js` | Generated placeholder templates (don't edit by hand) |
-| `originals/` | Your original templates with red text |
+| `templates/`, `templates.js`, `templates-ph.js` | Generated templates (don't edit by hand) |
+| `originals/` | Your original templates (South Africa: red text; `ph/`: yellow `[Labels]` and the 2 PDFs) |
 | `tools/build_templates.py` | Turns `originals/` into `templates/` |
 | `tests/` | `npm test` fills every letter for sample students and checks the wording |
 | `vendor/jszip.min.js` | [JSZip](https://stuk.github.io/jszip/) 3.10.1 (MIT), for reading the .docx templates |
